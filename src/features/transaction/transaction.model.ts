@@ -20,6 +20,8 @@ export interface TransactionResponse {
   amount: number;
   amount_eth: string | null;
   amount_wei: string | null;
+  platform_fee: number;
+  total_amount: number;
   payment_type: string | null;
   payment_url: string | null;
   status: TransactionStatus;

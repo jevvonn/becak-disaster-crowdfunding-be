@@ -75,8 +75,8 @@ export async function handleMidtransNotification(notification: MidtransNotificat
     throw new HttpError(404, "Transaction not found", `No transaction found for order ${notification.order_id}`);
   }
 
-  if (Number(notification.gross_amount) !== transaction.amount.toNumber()) {
-    throw new HttpError(400, "Amount mismatch", "Notification gross_amount does not match the transaction amount");
+  if (!transaction.amount.plus(transaction.platformFee).equals(notification.gross_amount)) {
+    throw new HttpError(400, "Amount mismatch", "Notification gross_amount does not match the transaction total amount");
   }
 
   const outcome = resolveOutcome(notification);

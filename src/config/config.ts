@@ -33,6 +33,9 @@ export const config = {
   exchange: {
     idrPerEth: BigInt(process.env.IDR_PER_ETH || "10000000"),
   },
+  fee: {
+    topupIdr: Number(process.env.IDR_PLATFORM_FEE ?? 5000) || 0,
+  },
   redis: {
     url: process.env.REDIS_URL || "redis://localhost:6379",
   },

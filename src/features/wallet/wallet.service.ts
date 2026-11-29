@@ -1,4 +1,5 @@
 import { randomBytes } from "crypto";
+import { config } from "../../config/config";
 import { prisma } from "../../config/prisma";
 import { idrToWei, weiToEth, weiToIdr } from "../../lib/eth";
 import { getIdrPerEth } from "../../lib/exchange-rate";
@@ -25,6 +26,7 @@ export async function getWallet(email: string): Promise<WalletResponse> {
 export async function createTopup({ amount }: TopupRequest, email: string): Promise<TransactionResponse> {
   const user = await prisma.user.findUniqueOrThrow({ where: { email } });
   const amountWei = await idrToWei(amount);
+  const platformFee = config.fee.topupIdr;
 
   const transaction = await prisma.transaction.create({
     data: {
@@ -33,14 +35,17 @@ export async function createTopup({ amount }: TopupRequest, email: string): Prom
       userId: user.id,
       amount,
       amountWei: amountWei.toString(),
+      platformFee,
     },
   });
 
   try {
     const { paymentUrl } = await createPaymentLink({
       orderId: transaction.orderId,
-      grossAmount: amount,
-      itemName: `Top up ${weiToEth(amountWei)} ETH`,
+      items: [
+        { id: "TOPUP", name: `Top up ${weiToEth(amountWei)} ETH`, price: amount },
+        { id: "PLATFORM_FEE", name: "Platform fee", price: platformFee },
+      ],
       customerName: user.name,
       customerEmail: user.email,
       referenceId: transaction.id,

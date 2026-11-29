@@ -8,10 +8,15 @@ function authorizationHeader(): string {
   return `Basic ${Buffer.from(`${config.midtrans.serverKey}:`).toString("base64")}`;
 }
 
+export interface PaymentItem {
+  id: string;
+  name: string;
+  price: number;
+}
+
 export interface CreatePaymentLinkParams {
   orderId: string;
-  grossAmount: number;
-  itemName: string;
+  items: PaymentItem[];
   customerName: string;
   customerEmail: string;
   referenceId: string;
@@ -24,12 +29,17 @@ export interface PaymentLink {
 
 export async function createPaymentLink({
   orderId,
-  grossAmount,
-  itemName,
+  items,
   customerName,
   customerEmail,
   referenceId,
 }: CreatePaymentLinkParams): Promise<PaymentLink> {
+  const itemDetails = items
+    .filter(({ price }) => price > 0)
+    .map(({ id, name, price }) => ({ id, name: name.slice(0, 50), price, quantity: 1 }));
+  // Midtrans requires gross_amount to equal the sum of item_details.
+  const grossAmount = itemDetails.reduce((sum, { price }) => sum + price, 0);
+
   let response: Response;
 
   try {
@@ -44,7 +54,7 @@ export async function createPaymentLink({
         transaction_details: { order_id: orderId, gross_amount: grossAmount },
         usage_limit: 1,
         expiry: { duration: 1, unit: "days" },
-        item_details: [{ id: "TOPUP", name: itemName.slice(0, 50), price: grossAmount, quantity: 1 }],
+        item_details: itemDetails,
         customer_details: { first_name: customerName.slice(0, 50), email: customerEmail.slice(0, 50) },
         custom_field1: referenceId,
       }),

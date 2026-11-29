@@ -16,6 +16,8 @@ export function toTransactionResponse(transaction: Transaction): TransactionResp
     amount: transaction.amount.toNumber(),
     amount_eth: amountWei === null ? null : weiToEth(amountWei),
     amount_wei: amountWei,
+    platform_fee: transaction.platformFee.toNumber(),
+    total_amount: transaction.amount.plus(transaction.platformFee).toNumber(),
     payment_type: transaction.paymentType,
     payment_url: transaction.paymentUrl,
     status: transaction.status as TransactionStatus,
