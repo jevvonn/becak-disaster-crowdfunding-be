@@ -24,6 +24,7 @@ import {
   DisbursementResponse,
   DisbursementStatus,
   RejectDisbursementRequest,
+  TransferDisbursementRequest,
 } from "./disbursement.model";
 import * as disbursementService from "./disbursement.service";
 
@@ -85,7 +86,20 @@ export class DisbursementController extends Controller {
     @Request() request: AuthRequest,
   ): Promise<ApiResponse<DisbursementResponse>> {
     const disbursement = await disbursementService.approveDisbursement(id, request.user.email);
-    return successResponse("Disbursement approved and is being processed", disbursement);
+    return successResponse("Disbursement approved, waiting for bank transfer", disbursement);
+  }
+
+  @Patch("{id}/transfer")
+  @Middlewares(requireRole(UserRole.ADMIN))
+  @Response<ErrorResponse>(404, "Disbursement not found")
+  @Response<ErrorResponse>(409, "Disbursement is not approved")
+  @Response<ErrorResponse>(422, "Validation failed")
+  public async transferDisbursement(
+    @Path() id: string,
+    @Body() body: TransferDisbursementRequest,
+  ): Promise<ApiResponse<DisbursementResponse>> {
+    const disbursement = await disbursementService.transferDisbursement(id, body);
+    return successResponse("Disbursement transferred and is being recorded on-chain", disbursement);
   }
 
   @Patch("{id}/reject")

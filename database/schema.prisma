@@ -44,6 +44,7 @@ enum TransactionStatus {
 enum DisbursementStatus {
   PENDING
   APPROVED
+  TRANSFERRED
   REJECTED
   COMPLETED
   FAILED
@@ -73,7 +74,7 @@ model User {
 
 model Campaign {
   id                         String         @id @default(uuid())
-  onchainId                  BigInt         @unique @default(autoincrement()) @map("onchain_id")
+  onchainId                  BigInt         @unique @map("onchain_id")
   title                      String         @db.VarChar(150)
   description                String         @db.Text
   imageUrl                   String         @map("image_url")
@@ -107,7 +108,7 @@ model Transaction {
   amount         Decimal           @db.Decimal(15, 2)
   amountWei      Decimal?          @map("amount_wei") @db.Decimal(78, 0)
   platformFee    Decimal           @default(0) @map("platform_fee") @db.Decimal(15, 2)
-  paymentType   String?           @map("payment_type") @db.VarChar(30)
+  paymentType    String?           @map("payment_type") @db.VarChar(30)
   paymentUrl     String?           @map("payment_url")
   status         TransactionStatus @default(PENDING)
   txHashSepolia  String?           @unique @map("tx_hash_sepolia") @db.VarChar(66)
@@ -126,21 +127,24 @@ model Transaction {
 }
 
 model Disbursement {
-  id              String             @id @default(uuid())
-  campaignId      String             @map("campaign_id")
-  requestedById   String             @map("requested_by")
-  reviewedById    String?            @map("reviewed_by")
-  amount          Decimal            @db.Decimal(15, 2)
-  amountWei       Decimal?           @map("amount_wei") @db.Decimal(78, 0)
-  description     String?
-  proofUrl        String             @map("proof_url")
-  status          DisbursementStatus @default(PENDING)
-  rejectionReason String?            @map("rejection_reason")
-  txHashSepolia   String?            @unique @map("tx_hash_sepolia") @db.VarChar(66)
-  transferTxHash  String?            @unique @map("transfer_tx_hash") @db.VarChar(66)
-  failureReason   String?            @map("failure_reason")
-  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id                String             @id @default(uuid())
+  campaignId        String             @map("campaign_id")
+  requestedById     String             @map("requested_by")
+  reviewedById      String?            @map("reviewed_by")
+  amount            Decimal            @db.Decimal(15, 2)
+  amountWei         Decimal?           @map("amount_wei") @db.Decimal(78, 0)
+  description       String?
+  bankName          String             @map("bank_name") @db.VarChar(100)
+  bankAccountNumber String             @map("bank_account_number") @db.VarChar(30)
+  proofUrl          String?            @map("proof_url")
+  transferredAt     DateTime?          @map("transferred_at") @db.Timestamptz(6)
+  status            DisbursementStatus @default(PENDING)
+  rejectionReason   String?            @map("rejection_reason")
+  txHashSepolia     String?            @unique @map("tx_hash_sepolia") @db.VarChar(66)
+  transferTxHash    String?            @unique @map("transfer_tx_hash") @db.VarChar(66)
+  failureReason     String?            @map("failure_reason")
+  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   campaign    Campaign @relation(fields: [campaignId], references: [id], onDelete: Restrict)
   requestedBy User     @relation("DisbursementRequestedBy", fields: [requestedById], references: [id], onDelete: Restrict)

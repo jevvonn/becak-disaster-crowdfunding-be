@@ -1,5 +1,5 @@
 import { Campaign, Disbursement, Prisma, User } from "@prisma/client";
-import { getExplorerTxUrl } from "../../config/blockchain";
+import { getExplorerTxUrl, getRelayerSigner } from "../../config/blockchain";
 import { prisma } from "../../config/prisma";
 import { ethToWei, weiToEth, weiToIdr } from "../../lib/eth";
 import { HttpError } from "../../lib/http-error";
@@ -12,6 +12,7 @@ import {
   DisbursementResponse,
   DisbursementStatus,
   RejectDisbursementRequest,
+  TransferDisbursementRequest,
 } from "./disbursement.model";
 
 type DbClient = Prisma.TransactionClient | typeof prisma;
@@ -22,7 +23,9 @@ const include = { campaign: true, requestedBy: true, reviewedBy: true } as const
 export const COUNTED_DISBURSEMENT_STATUSES = [
   DisbursementStatus.PENDING,
   DisbursementStatus.APPROVED,
+  DisbursementStatus.TRANSFERRED,
   DisbursementStatus.COMPLETED,
+  DisbursementStatus.FAILED,
   DisbursementStatus.ONCHAIN_FAILED,
 ];
 
@@ -42,7 +45,10 @@ function toDisbursementResponse(disbursement: DisbursementWithRelations): Disbur
     amount_eth: weiToEth(amountWei),
     amount_wei: amountWei,
     description: disbursement.description,
+    bank_name: disbursement.bankName,
+    bank_account_number: disbursement.bankAccountNumber,
     proof_url: disbursement.proofUrl,
+    transferred_at: disbursement.transferredAt,
     status: disbursement.status as DisbursementStatus,
     rejection_reason: disbursement.rejectionReason,
     failure_reason: disbursement.failureReason,
@@ -148,7 +154,8 @@ export async function createDisbursement(body: CreateDisbursementRequest, email:
         amount: amountIdr,
         amountWei: amountWei.toString(),
         description: body.description?.trim() || null,
-        proofUrl: body.proof_url,
+        bankName: body.bank_name.trim(),
+        bankAccountNumber: body.bank_account_number,
       },
       include,
     });
@@ -201,9 +208,27 @@ export async function approveDisbursement(id: string, adminEmail: string): Promi
     });
   });
 
+  return toDisbursementResponse(approved);
+}
+
+export async function transferDisbursement(
+  id: string,
+  { proof_url }: TransferDisbursementRequest,
+): Promise<DisbursementResponse> {
+  await findDisbursement(id);
+
+  const { count } = await prisma.disbursement.updateMany({
+    where: { id, status: DisbursementStatus.APPROVED },
+    data: { status: DisbursementStatus.TRANSFERRED, proofUrl: proof_url, transferredAt: new Date() },
+  });
+
+  if (count === 0) {
+    throw new HttpError(409, "Disbursement is not approved", "Only approved disbursements can be marked as transferred");
+  }
+
   processDisbursement(id).catch((error) => console.error("Failed to process disbursement", error));
 
-  return toDisbursementResponse(approved);
+  return toDisbursementResponse(await findDisbursement(id));
 }
 
 export async function rejectDisbursement(
@@ -227,10 +252,7 @@ export async function rejectDisbursement(
 }
 
 async function processDisbursement(id: string): Promise<void> {
-  const disbursement = await prisma.disbursement.findUniqueOrThrow({
-    where: { id },
-    include: { campaign: { include: { initiator: true } } },
-  });
+  const disbursement = await prisma.disbursement.findUniqueOrThrow({ where: { id }, include: { campaign: true } });
   const { campaign } = disbursement;
   const amountWei = BigInt(disbursement.amountWei?.toFixed() ?? "0");
 
@@ -238,7 +260,8 @@ async function processDisbursement(id: string): Promise<void> {
 
   try {
     const campaignKey = decryptPrivateKey(campaign.campaignWalletKeyEncrypted);
-    ({ txHash: transferTxHash } = await sendEthFromWallet(campaignKey, campaign.initiator.walletAddress, amountWei, true));
+    const relayerAddress = await getRelayerSigner().getAddress();
+    ({ txHash: transferTxHash } = await sendEthFromWallet(campaignKey, relayerAddress, amountWei, true));
   } catch (error) {
     await prisma.disbursement.update({
       where: { id },
@@ -253,7 +276,7 @@ async function processDisbursement(id: string): Promise<void> {
     const { txHash } = await recordDisbursementOnChain({
       campaignId: campaign.onchainId,
       amountWei,
-      proofUrl: disbursement.proofUrl,
+      proofUrl: disbursement.proofUrl ?? "",
     });
 
     await prisma.disbursement.update({

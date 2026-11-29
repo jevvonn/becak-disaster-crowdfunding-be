@@ -1,6 +1,7 @@
 export enum DisbursementStatus {
   PENDING = "PENDING",
   APPROVED = "APPROVED",
+  TRANSFERRED = "TRANSFERRED",
   REJECTED = "REJECTED",
   COMPLETED = "COMPLETED",
   FAILED = "FAILED",
@@ -18,15 +19,29 @@ export interface CreateDisbursementRequest {
    */
   amount: string;
   /**
-   * @pattern ^(https?|ipfs):\/\/\S+$ Proof URL must be a valid http(s) or ipfs URL
-   * @example "https://example.com/kwitansi-beras.jpg"
+   * @minLength 1 Bank name is required
+   * @maxLength 100 Bank name must be at most 100 characters
+   * @example "BCA"
    */
-  proof_url: string;
+  bank_name: string;
+  /**
+   * @pattern ^\d{5,30}$ Bank account number must be 5 to 30 digits
+   * @example "1234567890"
+   */
+  bank_account_number: string;
   /**
    * @maxLength 1000 Description must be at most 1000 characters
    * @example "Pembelian 500 kg beras untuk posko pengungsian"
    */
   description?: string;
+}
+
+export interface TransferDisbursementRequest {
+  /**
+   * @pattern ^(https?|ipfs):\/\/\S+$ Proof URL must be a valid http(s) or ipfs URL
+   * @example "https://example.com/bukti-transfer.pdf"
+   */
+  proof_url: string;
 }
 
 export interface RejectDisbursementRequest {
@@ -65,7 +80,10 @@ export interface DisbursementResponse {
   amount_eth: string;
   amount_wei: string;
   description: string | null;
-  proof_url: string;
+  bank_name: string;
+  bank_account_number: string;
+  proof_url: string | null;
+  transferred_at: Date | null;
   status: DisbursementStatus;
   rejection_reason: string | null;
   failure_reason: string | null;

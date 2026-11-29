@@ -1,4 +1,5 @@
 import { Campaign, Prisma, User } from "@prisma/client";
+import { randomBytes } from "crypto";
 import { getExplorerTxUrl } from "../../config/blockchain";
 import { prisma } from "../../config/prisma";
 import { ethToWei, weiToEth } from "../../lib/eth";
@@ -182,7 +183,7 @@ async function getPublicDisbursements(campaignId: string): Promise<PublicDisburs
       tx_url: disbursement.txHashSepolia ? getExplorerTxUrl(disbursement.txHashSepolia) : null,
       transfer_tx_hash: disbursement.transferTxHash,
       transfer_tx_url: disbursement.transferTxHash ? getExplorerTxUrl(disbursement.transferTxHash) : null,
-      disbursed_at: disbursement.updatedAt,
+      disbursed_at: disbursement.transferredAt ?? disbursement.updatedAt,
     };
   });
 }
@@ -208,7 +209,9 @@ export async function closeCampaign(id: string, email: string): Promise<Campaign
         tx.transaction.count({
           where: { campaignId: id, type: "DONATION", status: { in: ["PENDING", "SETTLEMENT"] } },
         }),
-        tx.disbursement.count({ where: { campaignId: id, status: { in: ["PENDING", "APPROVED"] } } }),
+        tx.disbursement.count({
+          where: { campaignId: id, status: { in: ["PENDING", "APPROVED", "TRANSFERRED", "FAILED"] } },
+        }),
         tx.disbursement.aggregate({
           where: { campaignId: id, status: { in: ["COMPLETED", "ONCHAIN_FAILED"] } },
           _sum: { amountWei: true },
@@ -274,12 +277,17 @@ async function getPublicDonations(campaignId: string): Promise<PublicDonation[]>
   });
 }
 
+function generateOnchainId(): bigint {
+  return (randomBytes(8).readBigUInt64BE() % BigInt(Number.MAX_SAFE_INTEGER)) + 1n;
+}
+
 export async function createCampaign(body: CreateCampaignRequest, email: string): Promise<CampaignResponse> {
   const initiator = await prisma.user.findUniqueOrThrow({ where: { email } });
   const wallet = generateWallet();
 
   const campaign = await prisma.campaign.create({
     data: {
+      onchainId: generateOnchainId(),
       title: body.title.trim(),
       description: body.description.trim(),
       imageUrl: body.image_url,

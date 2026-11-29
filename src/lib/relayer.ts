@@ -110,13 +110,36 @@ function enqueueForWallet<T>(address: string, task: () => Promise<T>): Promise<T
   return run;
 }
 
-export async function getTransferGasFee(): Promise<bigint> {
+export async function getTransferGasFee(gasLimit = TRANSFER_GAS_LIMIT): Promise<bigint> {
   try {
     const feeData = await getProvider().getFeeData();
     const perGas = feeData.maxFeePerGas ?? feeData.gasPrice ?? 0n;
-    return (TRANSFER_GAS_LIMIT * perGas * (100n + GAS_LIMIT_BUFFER_PERCENT)) / 100n;
+    return (gasLimit * perGas * (100n + GAS_LIMIT_BUFFER_PERCENT)) / 100n;
   } catch (error) {
     throw new HttpError(502, "Blockchain read failed", getErrorReason(error));
+  }
+}
+
+async function estimateTransferGas(from: string, to: string): Promise<bigint> {
+  const provider = getProvider();
+
+  try {
+    if ((await provider.getCode(to)) === "0x") {
+      return TRANSFER_GAS_LIMIT;
+    }
+  } catch (error) {
+    throw new HttpError(502, "Blockchain read failed", getErrorReason(error));
+  }
+
+  try {
+    const estimated = await provider.estimateGas({ from, to, value: 0n });
+    return (estimated * (100n + GAS_LIMIT_BUFFER_PERCENT)) / 100n;
+  } catch (error) {
+    throw new HttpError(
+      502,
+      "ETH transfer failed",
+      `Recipient ${to} is a contract or delegated account that cannot receive ETH: ${getErrorReason(error)}`,
+    );
   }
 }
 
@@ -124,8 +147,10 @@ export function sendEthFromWallet(privateKey: string, to: string, valueWei: bigi
   const wallet = new Wallet(privateKey, getProvider());
 
   return enqueueForWallet(wallet.address, async () => {
+    const gasLimit = await estimateTransferGas(wallet.address, to);
+
     if (sponsorGas) {
-      const [gasFee, balance] = await Promise.all([getTransferGasFee(), getEthBalance(wallet.address)]);
+      const [gasFee, balance] = await Promise.all([getTransferGasFee(gasLimit), getEthBalance(wallet.address)]);
       const shortfall = valueWei + gasFee - balance;
 
       if (shortfall > 0n) {
@@ -133,8 +158,11 @@ export function sendEthFromWallet(privateKey: string, to: string, valueWei: bigi
       }
     }
 
+    let txHash: string | undefined;
+
     try {
-      const tx = await wallet.sendTransaction({ to, value: valueWei, gasLimit: TRANSFER_GAS_LIMIT });
+      const tx = await wallet.sendTransaction({ to, value: valueWei, gasLimit });
+      txHash = tx.hash;
       const receipt = await tx.wait();
 
       if (!receipt || receipt.status !== 1) {
@@ -143,7 +171,8 @@ export function sendEthFromWallet(privateKey: string, to: string, valueWei: bigi
 
       return { txHash: receipt.hash, blockNumber: receipt.blockNumber };
     } catch (error) {
-      throw new HttpError(502, "ETH transfer failed", getErrorReason(error));
+      const details = `from ${wallet.address} to ${to}${txHash ? `, tx ${txHash}` : ""}`;
+      throw new HttpError(502, "ETH transfer failed", `${getErrorReason(error)} (${details})`);
     }
   });
 }

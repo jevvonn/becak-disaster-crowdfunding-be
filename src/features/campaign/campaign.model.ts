@@ -111,7 +111,7 @@ export interface PublicDisbursement {
   amount_eth: string;
   amount_wei: string;
   description: string | null;
-  proof_url: string;
+  proof_url: string | null;
   tx_hash: string | null;
   tx_url: string | null;
   transfer_tx_hash: string | null;
