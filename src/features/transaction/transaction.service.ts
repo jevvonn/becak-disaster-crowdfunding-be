@@ -4,7 +4,12 @@ import { prisma } from "../../config/prisma";
 import { weiToEth } from "../../lib/eth";
 import { HttpError } from "../../lib/http-error";
 import { fulfillTopup } from "../payment/payment.service";
-import { TransactionResponse, TransactionStatus, TransactionType } from "./transaction.model";
+import {
+  AdminTransactionResponse,
+  TransactionResponse,
+  TransactionStatus,
+  TransactionType,
+} from "./transaction.model";
 
 export function toTransactionResponse(transaction: Transaction): TransactionResponse {
   const amountWei = transaction.amountWei?.toFixed() ?? null;
@@ -49,6 +54,22 @@ export async function getMyTransaction(id: string, email: string): Promise<Trans
   }
 
   return toTransactionResponse(transaction);
+}
+
+export async function getAllTransactions(
+  type?: TransactionType,
+  status?: TransactionStatus,
+): Promise<AdminTransactionResponse[]> {
+  const transactions = await prisma.transaction.findMany({
+    where: { ...(type && { type }), ...(status && { status }) },
+    include: { user: true },
+    orderBy: { createdAt: "desc" },
+  });
+
+  return transactions.map(({ user, ...transaction }) => ({
+    ...toTransactionResponse(transaction),
+    user: { id: user.id, name: user.name, email: user.email, wallet_address: user.walletAddress },
+  }));
 }
 
 export async function retryTopup(id: string): Promise<TransactionResponse> {

@@ -33,3 +33,14 @@ export interface TransactionResponse {
   created_at: Date;
   updated_at: Date;
 }
+
+export interface TransactionUserResponse {
+  id: string;
+  name: string;
+  email: string;
+  wallet_address: string;
+}
+
+export interface AdminTransactionResponse extends TransactionResponse {
+  user: TransactionUserResponse;
+}

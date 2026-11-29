@@ -3,7 +3,12 @@ import { ApiResponse, ErrorResponse, successResponse } from "../../lib/response"
 import { AuthRequest } from "../../middlewares/authentication";
 import { requireRole } from "../../middlewares/require-role";
 import { UserRole } from "../user/user.model";
-import { TransactionResponse, TransactionType } from "./transaction.model";
+import {
+  AdminTransactionResponse,
+  TransactionResponse,
+  TransactionStatus,
+  TransactionType,
+} from "./transaction.model";
 import * as transactionService from "./transaction.service";
 
 @Route("transactions")
@@ -11,6 +16,17 @@ import * as transactionService from "./transaction.service";
 @Security("jwt")
 @Response<ErrorResponse>(401, "Unauthorized")
 export class TransactionController extends Controller {
+  @Get()
+  @Middlewares(requireRole(UserRole.ADMIN))
+  @Response<ErrorResponse>(403, "Forbidden")
+  public async getAllTransactions(
+    @Query() type?: TransactionType,
+    @Query() status?: TransactionStatus,
+  ): Promise<ApiResponse<AdminTransactionResponse[]>> {
+    const transactions = await transactionService.getAllTransactions(type, status);
+    return successResponse("Transactions retrieved successfully", transactions);
+  }
+
   @Get("me")
   public async getMyTransactions(
     @Request() request: AuthRequest,
