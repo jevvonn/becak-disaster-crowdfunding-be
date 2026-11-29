@@ -41,7 +41,7 @@ async function findTransaction(notification: MidtransNotification): Promise<Tran
   return prisma.transaction.findUnique({ where: { orderId } });
 }
 
-async function fulfillTopup(transactionId: string): Promise<void> {
+export async function fulfillTopup(transactionId: string): Promise<Transaction> {
   const transaction = await prisma.transaction.findUniqueOrThrow({
     where: { id: transactionId },
     include: { user: true },
@@ -50,14 +50,14 @@ async function fulfillTopup(transactionId: string): Promise<void> {
   try {
     const { txHash } = await sendEth(transaction.user.walletAddress, BigInt(transaction.amountWei?.toFixed() ?? "0"));
 
-    await prisma.transaction.update({
+    return await prisma.transaction.update({
       where: { id: transactionId },
-      data: { status: TransactionStatus.COMPLETED, txHashSepolia: txHash },
+      data: { status: TransactionStatus.COMPLETED, txHashSepolia: txHash, failureReason: null },
     });
   } catch (error) {
     const reason = error instanceof HttpError ? `${error.message}: ${error.errors}` : (error as Error).message;
 
-    await prisma.transaction.update({
+    return prisma.transaction.update({
       where: { id: transactionId },
       data: { status: TransactionStatus.ONCHAIN_FAILED, failureReason: reason },
     });

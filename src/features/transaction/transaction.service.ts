@@ -3,6 +3,7 @@ import { getExplorerTxUrl } from "../../config/blockchain";
 import { prisma } from "../../config/prisma";
 import { weiToEth } from "../../lib/eth";
 import { HttpError } from "../../lib/http-error";
+import { fulfillTopup } from "../payment/payment.service";
 import { TransactionResponse, TransactionStatus, TransactionType } from "./transaction.model";
 
 export function toTransactionResponse(transaction: Transaction): TransactionResponse {
@@ -48,4 +49,27 @@ export async function getMyTransaction(id: string, email: string): Promise<Trans
   }
 
   return toTransactionResponse(transaction);
+}
+
+export async function retryTopup(id: string): Promise<TransactionResponse> {
+  const transaction = await prisma.transaction.findUnique({ where: { id } });
+
+  if (!transaction) {
+    throw new HttpError(404, "Transaction not found", `No transaction found with id ${id}`);
+  }
+
+  if (transaction.type !== TransactionType.TOPUP) {
+    throw new HttpError(400, "Invalid transaction type", "Only top up transactions can be retried");
+  }
+
+  const { count } = await prisma.transaction.updateMany({
+    where: { id, status: TransactionStatus.ONCHAIN_FAILED },
+    data: { status: TransactionStatus.SETTLEMENT },
+  });
+
+  if (count === 0) {
+    throw new HttpError(409, "Transaction cannot be retried", `Transaction status is ${transaction.status}, expected ONCHAIN_FAILED`);
+  }
+
+  return toTransactionResponse(await fulfillTopup(id));
 }
