@@ -95,7 +95,7 @@ async function calculateLimit(db: DbClient, user: User, campaign: Campaign, gasF
 export async function getDonationLimit(campaignId: string, email: string): Promise<DonationLimitResponse> {
   const user = await findDonor(email);
   const campaign = await findActiveCampaign(campaignId);
-  const limit = await calculateLimit(prisma, user, campaign, await getTransferGasFee());
+  const limit = await calculateLimit(prisma, user, campaign, await getTransferGasFee(campaign.campaignWallet));
 
   return {
     wallet_address: user.walletAddress,
@@ -122,7 +122,10 @@ export async function createDonation(
     throw new HttpError(409, "Campaign not active on-chain", "This campaign cannot receive donations on-chain");
   }
 
-  const [gasFee, amountIdr] = await Promise.all([getTransferGasFee(), weiToIdr(amountWei)]);
+  const [gasFee, amountIdr] = await Promise.all([
+    getTransferGasFee(campaign.campaignWallet),
+    weiToIdr(amountWei),
+  ]);
 
   const transaction = await prisma.$transaction(
     async (tx) => {
