@@ -13,9 +13,19 @@ function enqueue<T>(task: () => Promise<T>): Promise<T> {
   return run;
 }
 
+interface ProviderError {
+  reason?: string;
+  shortMessage?: string;
+  message?: string;
+  error?: { message?: string };
+  info?: { error?: { message?: string } };
+}
+
 function getErrorReason(error: unknown): string {
-  const { reason, shortMessage, message } = (error ?? {}) as Record<string, string | undefined>;
-  return reason || shortMessage || message || "Unknown blockchain error";
+  const { reason, shortMessage, message, error: rpcError, info } = (error ?? {}) as ProviderError;
+  const base = reason || shortMessage || message || "Unknown blockchain error";
+  const nested = rpcError?.message || info?.error?.message;
+  return nested && !base.includes(nested) ? `${base}: ${nested}` : base;
 }
 
 function isNonceError(error: unknown): boolean {
@@ -109,11 +119,15 @@ function enqueueForWallet<T>(address: string, task: () => Promise<T>): Promise<T
   return run;
 }
 
-async function estimateTransferGas(to: string): Promise<bigint> {
+const MIN_TRANSFER_GAS = 21000n;
+
+async function estimateTransferGas(from: string, to: string): Promise<bigint> {
   try {
-    const from = await getRelayerSigner().getAddress();
-    const estimated = await getProvider().estimateGas({ from, to, value: 1n });
-    return (estimated * (100n + GAS_LIMIT_BUFFER_PERCENT)) / 100n;
+    const provider = getProvider();
+    const sender = (await provider.getBalance(from)) > 0n ? from : await getRelayerSigner().getAddress();
+    const estimated = await provider.estimateGas({ from: sender, to, value: 1n });
+    const buffered = (estimated * (100n + GAS_LIMIT_BUFFER_PERCENT)) / 100n;
+    return buffered > MIN_TRANSFER_GAS ? buffered : MIN_TRANSFER_GAS;
   } catch (error) {
     throw new HttpError(502, "ETH transfer failed", `Cannot send ETH to ${to}: ${getErrorReason(error)}`);
   }
@@ -132,15 +146,15 @@ async function getGasFee(gasLimit: bigint): Promise<bigint> {
   return (gasLimit * (await getMaxFeePerGas()) * (100n + GAS_LIMIT_BUFFER_PERCENT)) / 100n;
 }
 
-export async function getTransferGasFee(to: string): Promise<bigint> {
-  return getGasFee(await estimateTransferGas(to));
+export async function getTransferGasFee(from: string, to: string): Promise<bigint> {
+  return getGasFee(await estimateTransferGas(from, to));
 }
 
 export function sendEthFromWallet(privateKey: string, to: string, valueWei: bigint, sponsorGas = false) {
   const wallet = new Wallet(privateKey, getProvider());
 
   return enqueueForWallet(wallet.address, async () => {
-    const gasLimit = await estimateTransferGas(to);
+    const gasLimit = await estimateTransferGas(wallet.address, to);
 
     if (sponsorGas) {
       const [gasFee, balance] = await Promise.all([getGasFee(gasLimit), getEthBalance(wallet.address)]);

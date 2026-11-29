@@ -95,7 +95,7 @@ async function calculateLimit(db: DbClient, user: User, campaign: Campaign, gasF
 export async function getDonationLimit(campaignId: string, email: string): Promise<DonationLimitResponse> {
   const user = await findDonor(email);
   const campaign = await findActiveCampaign(campaignId);
-  const limit = await calculateLimit(prisma, user, campaign, await getTransferGasFee(campaign.campaignWallet));
+  const limit = await calculateLimit(prisma, user, campaign, await getTransferGasFee(user.walletAddress, campaign.campaignWallet));
 
   return {
     wallet_address: user.walletAddress,
@@ -123,7 +123,7 @@ export async function createDonation(
   }
 
   const [gasFee, amountIdr] = await Promise.all([
-    getTransferGasFee(campaign.campaignWallet),
+    getTransferGasFee(user.walletAddress, campaign.campaignWallet),
     weiToIdr(amountWei),
   ]);
 
